@@ -179,7 +179,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               children: [
                 // Header mit MUKKE Logo
                 Container(
-                  height: 150,
+                  height: 180,
                   padding: const EdgeInsets.all(20),
                   child: Stack(
                     alignment: Alignment.center,

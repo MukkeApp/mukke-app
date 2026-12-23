@@ -23,7 +23,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
     with TickerProviderStateMixin {
   // Camera & Mirror Mode
   CameraController? _cameraController;
-  List<CameraDescription>? _cameras;
+  bool _cameraBusy = false;
   bool _isCameraInitialized = false;
   bool _isMirrorMode = false;
   bool _isMeasuring = false;
@@ -184,39 +184,35 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
     await _flutterTts.setVolume(1.0);
   }
 
-  Future<void> _checkPermissions() async {
-    final cameraStatus = await Permission.camera.request();
-
-    if (mounted && cameraStatus.isGranted) {
-      await _initializeCamera();
-    }
-  }
-
   Future<void> _initializeCamera() async {
+    if (_cameraBusy) return;
+    _cameraBusy = true;
+    CameraController? camera;
     try {
-      _cameras = await availableCameras();
-      if (_cameras!.isNotEmpty) {
-        final frontCamera = _cameras!.firstWhere(
-          (camera) => camera.lensDirection == CameraLensDirection.front,
-          orElse: () => _cameras!.first,
+      final permission = await Permission.camera.request();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!permission.isGranted) throw StateError('Kamerazugriff fehlt');
+      final cameras = await availableCameras();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final lens = cameras.firstWhere(
+        (camera) => camera.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
+      camera = CameraController(lens, ResolutionPreset.high, enableAudio: false);
+      await camera.initialize();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      _cameraController = camera;
+      camera = null;
+      _isCameraInitialized = true;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Kamera nicht verfügbar. Prüfe den Kamerazugriff.')),
         );
-
-        _cameraController = CameraController(
-          frontCamera,
-          ResolutionPreset.high,
-          enableAudio: false,
-        );
-
-        await _cameraController!.initialize();
-
-        if (mounted) {
-          setState(() {
-            _isCameraInitialized = true;
-          });
-        }
       }
-    } catch (e) {
-      print('Camera initialization error: $e');
+    } finally {
+      _cameraBusy = false;
+      await camera?.dispose();
     }
   }
 
@@ -257,7 +253,8 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
 
   void _toggleMirrorMode() async {
     if (!_isCameraInitialized) {
-      await _checkPermissions();
+      if (_cameraBusy) return;
+      await _initializeCamera();
       if (!mounted || !_isCameraInitialized) return;
     }
 
@@ -266,7 +263,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
     });
 
     if (_isMirrorMode) {
-      _speak('Spiegel-Modus aktiviert. Ich vermesse dich jetzt!');
+      _speak('Spiegel aktiv. Ich zeige dir deine gespeicherten Maße.');
       HapticFeedback.mediumImpact();
 
       // Starte Größenmessung nach 2 Sekunden
@@ -274,6 +271,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
         if (mounted && _isMirrorMode) _startMeasurement();
       });
     } else {
+      _isMeasuring = false;
       _cameraController?.dispose();
       _cameraController = null;
       _isCameraInitialized = false;
@@ -285,7 +283,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
     setState(() => _isMeasuring = true);
 
     _speak(
-        'Bitte gehe ein paar Schritte zurück, damit ich deine Größe messen kann.');
+        'Bitte prüfe deine Profilangaben.');
 
     // Simuliere Messung (später durch echte KI-Messung ersetzen)
     Future.delayed(const Duration(seconds: 3), () {
@@ -298,7 +296,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
         builder: (context) => AlertDialog(
           backgroundColor: AppColors.surfaceDark,
           title: const Text(
-            'Größenmessung',
+            'Größe im Profil',
             style: TextStyle(color: Colors.white),
           ),
           content: Column(
@@ -311,7 +309,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
               ),
               const SizedBox(height: 16),
               Text(
-                'Gemessene Größe: ${_userMeasurements["height"]} cm',
+                'Größe im Profil: ${_userMeasurements["height"]} cm',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 18,
@@ -765,7 +763,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
             children: [
               IconButton(
                 icon: const Icon(Icons.shopping_cart),
-                onPressed: _showShoppingCart,
+                onPressed: _isMirrorMode ? null : _showShoppingCart,
               ),
               if (_shoppingCart.isNotEmpty)
                 Positioned(
@@ -944,7 +942,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
                         ),
                       ),
                       Text(
-                        'Virtuelle Anprobe mit KI-Größenerkennung',
+                        'Spiegel mit deinen gespeicherten Größen',
                         style: TextStyle(
                           color: Colors.white70,
                           fontSize: 14,
