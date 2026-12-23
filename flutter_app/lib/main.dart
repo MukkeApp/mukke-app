@@ -1,6 +1,7 @@
 import 'jarviz/entry.dart';
 import 'jarviz/commands.dart' show destinations;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' as platform;
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
@@ -76,9 +77,13 @@ void main() async {
   // Firebase Initialization mit Hot Restart Schutz
   try {
     if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
+      // The Google Services Gradle plugin supplies the app-specific Android
+      // resources. The legacy Dart options contain a web app ID for Android.
+      if (platform.defaultTargetPlatform == platform.TargetPlatform.android) {
+        await Firebase.initializeApp();
+      } else {
+        await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      }
       debugPrint('✅ Firebase wurde erfolgreich initialisiert');
     } else {
       debugPrint('ℹ️ Firebase App existiert bereits');
@@ -94,7 +99,24 @@ void main() async {
     // Error Handler
     ErrorHandler.attach();
   } catch (e) {
-    debugPrint('❌ Firebase Initialisierungsfehler: $e');
+    debugPrint('Firebase konnte nicht gestartet werden (${e.runtimeType}).');
+    runApp(const MaterialApp(
+      home: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Die Anmeldung konnte nicht gestartet werden. '
+                'Prüfe die Firebase-Konfiguration für dieses Gerät und starte Mukke erneut.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    return;
   }
 
   runApp(const MukkeApp());
