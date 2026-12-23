@@ -60,7 +60,7 @@ class JarvizController extends ChangeNotifier {
   }
 
   void manageMemory(BuildContext context) {
-    if (!_here(context)) return;
+    if (!context.mounted || !_here(context)) return;
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => MemoryPage(memory: memory, isCurrent: isCurrent),
     ));
@@ -87,7 +87,7 @@ class JarvizController extends ChangeNotifier {
 
   Future<void> send(BuildContext context, String input) async {
     final text = input.trim();
-    if (!_here(context) || busy || text.isEmpty || text.length > 4000) return;
+    if (!context.mounted || !_here(context) || busy || text.isEmpty || text.length > 4000) return;
     final plans = interpret(text, listed: _listed, last: _last,
         paired: _token != null, persona: persona);
     _listed = const [];
@@ -99,7 +99,7 @@ class JarvizController extends ChangeNotifier {
     final answers = <String>[];
     try {
       for (final plan in plans) {
-        if (!_here(context)) break;
+        if (!context.mounted || !_here(context)) break;
         final answer = await _act(context, plan, text);
         if (answer.isNotEmpty) answers.add(answer);
       }
@@ -155,7 +155,7 @@ class JarvizController extends ChangeNotifier {
         }
         final yes = await confirmAction(context, 'Soll ich mir das merken?',
             '${plan.value}\n\nNur für dein Konto auf diesem Gerät.', yes: 'Speichern');
-        if (!yes || !_here(context)) return 'Ich habe nichts gespeichert.';
+        if (!yes || !context.mounted || !_here(context)) return 'Ich habe nichts gespeichert.';
         try {
           await memory.add(plan.value, confirmed: true);
           return 'Auf diesem Gerät gemerkt. Du findest den Eintrag im Gedächtnis.';
@@ -184,7 +184,9 @@ class JarvizController extends ChangeNotifier {
         final name = whatsApp ? 'WhatsApp' : 'Google Meet';
         if (!await confirmAction(context, '$name öffnen?',
             'Du verlässt Mukke. Ich sende keine Nachricht und trete keinem Gespräch bei.', yes: 'Öffnen')
-            || !_here(context)) return 'Abgebrochen.';
+            || !context.mounted || !_here(context)) {
+          return 'Abgebrochen.';
+        }
         try {
           final ok = await launchUrl(Uri.parse(whatsApp ? 'whatsapp://send' : 'https://meet.google.com/'),
               mode: LaunchMode.externalApplication);
@@ -207,7 +209,7 @@ class JarvizController extends ChangeNotifier {
 
   String _open(BuildContext context, Plan plan) {
     final name = destinations[plan.value];
-    if (name == null || !_here(context)) return 'Dieser Bereich ist nicht verfügbar.';
+    if (name == null || !context.mounted || !_here(context)) return 'Dieser Bereich ist nicht verfügbar.';
     _last = plan.value;
     Navigator.of(context).pushReplacementNamed(plan.value, arguments: plan.option);
     return 'Ich öffne $name.';
@@ -215,7 +217,7 @@ class JarvizController extends ChangeNotifier {
 
   Future<String> _ask(BuildContext context, String text) async {
     await refresh();
-    if (!_here(context)) return 'Frage abgebrochen.';
+    if (!context.mounted || !_here(context)) return 'Frage abgebrochen.';
     if (_hasModel != true) {
       return 'Für freie Fragen fehlt ${_hasModel == null ? 'die Verbindung zum Server' : 'der KI-Schlüssel am Server'}. '
           'Sag „Hilfe“ oder „Öffne Musik“.';
@@ -226,13 +228,13 @@ class JarvizController extends ChangeNotifier {
           'deinen lokalen Server an OpenAI. Gespeicherte Erinnerungen werden nicht mitgeschickt. '
           'Das kann API-Kosten verursachen. „Nur lokal“ oder „Chat leeren“ beendet die Freigabe.',
           yes: 'Zulassen');
-      if (!_here(context) || !consent) return 'Deine Frage wurde nicht gesendet.';
+      if (!context.mounted || !_here(context) || !consent) return 'Deine Frage wurde nicht gesendet.';
       _consent = true;
     }
     try {
       final reply = await api.ask(text, language: Localizations.localeOf(context).languageCode,
           persona: persona, history: List.of(_history), allowModel: _consent);
-      if (!_here(context)) return 'Die Antwort wurde nach dem Schließen verworfen.';
+      if (!context.mounted || !_here(context)) return 'Die Antwort wurde nach dem Schließen verworfen.';
       if (reply.usedModel) {
         _history.addAll([
           {'role': 'user', 'content': text},
@@ -244,7 +246,7 @@ class JarvizController extends ChangeNotifier {
       if (route == null) return reply.text;
       final ok = await confirmAction(context, '${destinations[route]} öffnen?',
           'Die KI schlägt vor, diesen Bereich in Mukke zu öffnen.', yes: 'Öffnen');
-      if (!ok || !_here(context)) return 'Ich habe keinen Bereich geöffnet.';
+      if (!ok || !context.mounted || !_here(context)) return 'Ich habe keinen Bereich geöffnet.';
       return _open(context, Plan(JarvizIntent.navigate, route));
     } catch (_) {
       _hasModel = null;
@@ -260,11 +262,11 @@ class JarvizController extends ChangeNotifier {
         if (await api.modelAvailable() == null) {
           return 'Starte den lokalen JARVIZ-Server am Laptop und verbinde dein Android-Gerät per USB wie in der Anleitung.';
         }
-        if (!_here(context)) return 'Verbindung abgebrochen.';
+        if (!context.mounted || !_here(context)) return 'Verbindung abgebrochen.';
         final code = await _pairingDialog(context);
-        if (!_here(context) || code == null) return 'Verbindung abgebrochen.';
+        if (!context.mounted || !_here(context) || code == null) return 'Verbindung abgebrochen.';
         final token = await api.pair(code);
-        if (!_here(context)) {
+        if (!context.mounted || !_here(context)) {
           await _endSession(token);
           return 'Verbindung abgebrochen.';
         }

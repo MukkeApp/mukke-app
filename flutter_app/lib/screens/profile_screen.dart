@@ -8,16 +8,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import 'package:mukke_app/screens/account_linking_screen.dart';
-import 'package:mukke_app/screens/dating_profile_screen.dart';
-import 'package:mukke_app/screens/mukke_avatar_screen.dart';
-import 'package:mukke_app/screens/mukke_fashion_screen.dart';
-import 'package:mukke_app/screens/mukke_feedback_screen.dart';
-import 'package:mukke_app/screens/mukke_games_screen.dart';
-import 'package:mukke_app/screens/mukke_home_screen.dart';
-import 'package:mukke_app/screens/mukke_language_screen.dart';
-import 'package:mukke_app/screens/mukke_live_screen.dart';
-import 'package:mukke_app/screens/mukke_music_screen.dart';
 import 'package:mukke_app/utils/constants.dart';
 
 import 'package:mukke_app/providers/user_provider.dart';
@@ -414,10 +404,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Home'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const HomeScreen()),
-              );
+              Navigator.of(context).popUntil((route) => route.isFirst);
             },
           ),
           ListTile(
@@ -425,10 +412,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Dating-Profil'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const DatingProfileScreen()),
-              );
+              Navigator.pushNamed(context, '/dating');
             },
           ),
           ListTile(
@@ -436,10 +420,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Avatar'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeAvatarScreen()),
-              );
+              Navigator.pushNamed(context, '/avatar');
             },
           ),
           ListTile(
@@ -447,10 +428,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Musik'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeMusicScreen()),
-              );
+              Navigator.pushNamed(context, '/music');
             },
           ),
           ListTile(
@@ -458,10 +436,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Live'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeLiveScreen()),
-              );
+              Navigator.pushNamed(context, '/live');
             },
           ),
           ListTile(
@@ -469,10 +444,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Games'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeGamesScreen()),
-              );
+              Navigator.pushNamed(context, '/games');
             },
           ),
           ListTile(
@@ -480,10 +452,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Fashion'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeFashionScreen()),
-              );
+              Navigator.pushNamed(context, '/fashion');
             },
           ),
           ListTile(
@@ -491,10 +460,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Sprache'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeLanguageScreen()),
-              );
+              Navigator.pushNamed(context, '/language');
             },
           ),
           ListTile(
@@ -502,10 +468,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Feedback'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MukkeFeedbackScreen()),
-              );
+              Navigator.pushNamed(context, '/feedback');
             },
           ),
           ListTile(
@@ -513,10 +476,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             title: const Text('Konten verknüpfen'),
             onTap: () {
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AccountLinkingScreen()),
-              );
+              Navigator.pushNamed(context, '/account-linking');
             },
           ),
           const Divider(),

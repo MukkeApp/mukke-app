@@ -39,3 +39,4 @@ ai_engine/memory/*.json
 # Backups
 **/*.bak_*
 **/*.bak
+.venv-jarviz/

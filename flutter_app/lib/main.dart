@@ -238,10 +238,7 @@ class MukkeApp extends StatelessWidget {
     ),
 
     AppRoutes.feedback: (context) => const MukkeFeedbackScreen(),
-    AppRoutes.accountLinking: (context) => AccountLinkingScreen(
-      socialLinks: const {},
-      onUpdate: (_) {},
-    ),
+    AppRoutes.accountLinking: (context) => const AccountLinksRoute(),
     AppRoutes.agb: (context) => const AGBScreen(),
 
     // >>> Ergänzt/angepasst: explizite Routen zum Öffnen der Seite in gewünschtem Modus

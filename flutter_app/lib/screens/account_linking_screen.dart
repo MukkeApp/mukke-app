@@ -1,10 +1,62 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../utils/constants.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../utils/constants.dart';
+
+/// Both the profile drawer and the assistant use this route. Read the
+/// signed-in account before allowing edits and replace only the links field.
+class AccountLinksRoute extends StatefulWidget {
+  const AccountLinksRoute({super.key});
+  @override
+  State<AccountLinksRoute> createState() => _AccountLinksRouteState();
+}
+
+class _AccountLinksRouteState extends State<AccountLinksRoute> {
+  late final _uid = FirebaseAuth.instance.currentUser?.uid;
+  late final _profile = FirebaseFirestore.instance.collection('users').doc(_uid);
+  late Future<Map<String, String>> _links = _load();
+
+  Future<Map<String, String>> _load() async {
+    if (_uid == null) throw StateError('Nicht angemeldet');
+    final doc = await _profile.get();
+    final data = doc.data()?['socialLinks'];
+    return data is Map ? Map<String, String>.from(data) : {};
+  }
+
+  Future<void> _save(Map<String, String> links) async {
+    if (_uid == null || FirebaseAuth.instance.currentUser?.uid != _uid) {
+      throw StateError('Sitzung beendet');
+    }
+    await _profile.set({'socialLinks': links}, SetOptions(mergeFields: ['socialLinks']));
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, String>>(
+    future: _links,
+    builder: (context, snap) {
+      if (snap.hasData && FirebaseAuth.instance.currentUser?.uid == _uid) {
+        return AccountLinkingScreen(socialLinks: snap.requireData, onUpdate: _save);
+      }
+      return Scaffold(
+        appBar: AppBar(title: const Text('Konten verknüpfen')),
+        body: Center(child: snap.hasError
+            ? TextButton(
+                onPressed: () => setState(() => _links = _load()),
+                child: const Text('Links erneut laden'),
+              )
+            : const CircularProgressIndicator()),
+      );
+    },
+  );
+}
+
 
 class AccountLinkingScreen extends StatefulWidget {
   final Map<String, String> socialLinks;
-  final Function(Map<String, String>) onUpdate;
+  final FutureOr<void> Function(Map<String, String>) onUpdate;
 
   const AccountLinkingScreen({
     super.key,
@@ -98,24 +150,35 @@ class _AccountLinkingScreenState extends State<AccountLinkingScreen> {
     super.dispose();
   }
 
-  void _saveLinks() {
-    Map<String, String> updatedLinks = {};
+  bool _saving = false;
+
+  Future<void> _saveLinks() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final updatedLinks = Map<String, String>.of(_links);
 
     _controllers.forEach((key, controller) {
-      if (controller.text.isNotEmpty) {
+      if (controller.text.trim().isNotEmpty) {
         updatedLinks[key] = controller.text.trim();
+      } else {
+        updatedLinks.remove(key);
       }
     });
 
-    widget.onUpdate(updatedLinks);
-    Navigator.pop(context);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Social Media Links gespeichert!'),
-        backgroundColor: Colors.green,
-      ),
-    );
+    try {
+      await widget.onUpdate(updatedLinks);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profil-Links aktualisiert.')),
+      );
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Links konnten nicht gespeichert werden.')),
+      );
+    }
   }
 
   Future<void> _testLink(String platform) async {
@@ -159,7 +222,7 @@ class _AccountLinkingScreenState extends State<AccountLinkingScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.check),
-            onPressed: _saveLinks,
+            onPressed: _saving ? null : _saveLinks,
             tooltip: 'Speichern',
           ),
         ],
@@ -277,7 +340,7 @@ class _AccountLinkingScreenState extends State<AccountLinkingScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _saveLinks,
+                onPressed: _saving ? null : _saveLinks,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   padding: const EdgeInsets.symmetric(vertical: 16),
