@@ -9,9 +9,11 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'dart:math' as math;
 
 import '../utils/constants.dart';
+import '../jarviz/entry.dart';
 
 class MukkeFashionScreen extends StatefulWidget {
-  const MukkeFashionScreen({super.key});
+  const MukkeFashionScreen({super.key, this.initialCategory});
+  final String? initialCategory;
 
   @override
   _MukkeFashionScreenState createState() => _MukkeFashionScreenState();
@@ -153,7 +155,9 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
     _initializeAnimations();
     _loadUserMeasurements();
     _setupTTS();
-    _checkPermissions();
+    if (_categories.any((entry) => entry['id'] == widget.initialCategory)) {
+      _selectedCategory = widget.initialCategory!;
+    }
     _filterOutfits();
   }
 
@@ -182,11 +186,9 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
 
   Future<void> _checkPermissions() async {
     final cameraStatus = await Permission.camera.request();
-    final micStatus = await Permission.microphone.request();
 
-    if (cameraStatus.isGranted && micStatus.isGranted) {
+    if (mounted && cameraStatus.isGranted) {
       await _initializeCamera();
-      await _speech.initialize();
     }
   }
 
@@ -224,7 +226,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
       if (user == null) return;
 
       final doc = await _firestore.collection('users').doc(user.uid).get();
-      if (doc.exists) {
+      if (mounted && doc.exists) {
         final data = doc.data()!;
         setState(() {
           _userMeasurements = {
@@ -256,7 +258,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
   void _toggleMirrorMode() async {
     if (!_isCameraInitialized) {
       await _checkPermissions();
-      return;
+      if (!mounted || !_isCameraInitialized) return;
     }
 
     setState(() {
@@ -269,9 +271,12 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
 
       // Starte Größenmessung nach 2 Sekunden
       Future.delayed(const Duration(seconds: 2), () {
-        _startMeasurement();
+        if (mounted && _isMirrorMode) _startMeasurement();
       });
     } else {
+      _cameraController?.dispose();
+      _cameraController = null;
+      _isCameraInitialized = false;
       _speak('Spiegel-Modus deaktiviert.');
     }
   }
@@ -284,6 +289,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
 
     // Simuliere Messung (später durch echte KI-Messung ersetzen)
     Future.delayed(const Duration(seconds: 3), () {
+      if (!mounted || !_isMirrorMode) return;
       setState(() => _isMeasuring = false);
 
       // Zeige Größenbestätigung
@@ -698,12 +704,14 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
   }
 
   void _startVoiceCommand() async {
-    if (!_isListening && await _speech.hasPermission) {
+    if (!_isListening) {
+      final ready = await _speech.initialize();
+      if (!mounted || !ready || ModalRoute.of(context)?.isCurrent != true) return;
       setState(() => _isListening = true);
 
       await _speech.listen(
         onResult: (result) {
-          if (result.finalResult) {
+          if (mounted && ModalRoute.of(context)?.isCurrent == true && result.finalResult) {
             _processVoiceCommand(result.recognizedWords);
             setState(() => _isListening = false);
           }
@@ -740,7 +748,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
     _pulseController.dispose();
     _scanController.dispose();
     _flutterTts.stop();
-    _speech.stop();
+    if (_isListening) _speech.stop();
     super.dispose();
   }
 
@@ -786,7 +794,7 @@ class _MukkeFashionScreenState extends State<MukkeFashionScreen>
       body: Stack(
         children: [
           // Main Content
-          if (!_isMirrorMode) _buildMainView() else _buildMirrorView(),
+          if (!_isMirrorMode) WithJarviz(child: _buildMainView()) else _buildMirrorView(),
 
           // Voice Command Indicator
           if (_isListening)

@@ -12,6 +12,7 @@
 
     <application
         android:name=".MainApplication"
+        android:networkSecurityConfig="@xml/jarviz_debug_network"
         android:label="flutter_app"
         android:icon="@mipmap/ic_launcher">
 

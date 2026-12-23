@@ -1,5 +1,5 @@
 package com.mukke_app.flutter_app
 
-import io.flutter.app.FlutterApplication
+import android.app.Application
 
-class MainApplication : FlutterApplication()
+class MainApplication : Application()

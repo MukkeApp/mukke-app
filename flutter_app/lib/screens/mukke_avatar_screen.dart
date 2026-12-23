@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:provider/provider.dart';
+import '../services/jarviz_service.dart';
+import '../jarviz/memory.dart';
+import '../jarviz/entry.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:io';
 
@@ -24,15 +26,10 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
     with TickerProviderStateMixin {
   // Camera & Permissions
   CameraController? _cameraController;
-  List<CameraDescription>? _cameras;
   bool _isCameraInitialized = false;
   bool _isMirrorMode = false;
 
-  // Speech & TTS
-  final stt.SpeechToText _speech = stt.SpeechToText();
   final FlutterTts _flutterTts = FlutterTts();
-  bool _isListening = false;
-  String _speechText = '';
 
   // Firebase
   final _auth = FirebaseAuth.instance;
@@ -40,8 +37,7 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
 
   // Avatar State
   String _avatarName = 'Jarviz';
-  String _avatarMood = 'happy';
-  String _lastAdvice = '';
+  final String _avatarMood = 'happy';
   Map<String, dynamic> _avatarPersonality = {
     'humor': 0.8,
     'empathy': 0.9,
@@ -57,13 +53,7 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
 
   // UI State
   bool _isAnalyzing = false;
-  bool _showChat = false;
-  final List<Map<String, String>> _chatMessages = [];
-  final TextEditingController _chatController = TextEditingController();
-  final ScrollController _chatScrollController = ScrollController();
-
-  // OpenAI API Key - In einer echten App sollte dies sicher gespeichert werden!
-  static const String _openAiApiKey = 'YOUR_OPENAI_API_KEY_HERE';
+  bool _cameraBusy = false;
 
   @override
   void initState() {
@@ -71,7 +61,6 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
     _initializeAnimations();
     _initializeAvatar();
     _setupTTS();
-    _checkPermissions();
   }
 
   void _initializeAnimations() {
@@ -109,16 +98,13 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
           .doc('settings')
           .get();
 
-      if (doc.exists) {
+      if (mounted && doc.exists) {
         setState(() {
           _avatarName = doc.data()?['name'] ?? 'Jarviz';
           _avatarPersonality = doc.data()?['personality'] ?? _avatarPersonality;
         });
       }
 
-      // Begrüßung
-      _speak(
-          'Hallo! Ich bin $_avatarName, dein persönlicher KI-Begleiter. Wie kann ich dir heute helfen?');
     } catch (e) {
       print('Avatar initialization error: $e');
     }
@@ -131,60 +117,11 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
     await _flutterTts.setPitch(1.0);
   }
 
-  Future<void> _checkPermissions() async {
-    final cameraStatus = await Permission.camera.request();
-    final micStatus = await Permission.microphone.request();
-
-    if (cameraStatus.isGranted && micStatus.isGranted) {
-      await _initializeCamera();
-      await _initializeSpeech();
-    } else {
-      _showPermissionDialog();
-    }
-  }
-
-  Future<void> _initializeCamera() async {
-    try {
-      _cameras = await availableCameras();
-      if (_cameras!.isNotEmpty) {
-        // Front camera für Spiegel-Modus
-        final frontCamera = _cameras!.firstWhere(
-          (camera) => camera.lensDirection == CameraLensDirection.front,
-          orElse: () => _cameras!.first,
-        );
-
-        _cameraController = CameraController(
-          frontCamera,
-          ResolutionPreset.high,
-          enableAudio: false,
-        );
-
-        await _cameraController!.initialize();
-
-        if (mounted) {
-          setState(() {
-            _isCameraInitialized = true;
-          });
-        }
-      }
-    } catch (e) {
-      print('Camera initialization error: $e');
-    }
-  }
-
-  Future<void> _initializeSpeech() async {
-    try {
-      bool available = await _speech.initialize(
-        onStatus: (status) => print('Speech status: $status'),
-        onError: (error) => print('Speech error: $error'),
-      );
-
-      if (!available) {
-        print('Speech recognition not available');
-      }
-    } catch (e) {
-      print('Speech initialization error: $e');
-    }
+  Future<void> _releaseCamera() async {
+    final old = _cameraController;
+    _cameraController = null;
+    _isCameraInitialized = false;
+    await old?.dispose();
   }
 
   void _showPermissionDialog() {
@@ -197,7 +134,7 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
           style: TextStyle(color: Colors.white),
         ),
         content: const Text(
-          'Der Avatar benötigt Zugriff auf Kamera und Mikrofon für die volle Funktionalität.',
+          'Für den Spiegel braucht Mukke Zugriff auf die Kamera.',
           style: TextStyle(color: Colors.white70),
         ),
         actions: [
@@ -221,105 +158,86 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
   }
 
   Future<void> _toggleMirrorMode() async {
-    if (!_isCameraInitialized) {
-      await _checkPermissions();
+    if (_cameraBusy || _isAnalyzing) return;
+    if (_isMirrorMode) {
+      setState(() => _isMirrorMode = false);
+      await _releaseCamera();
       return;
     }
-
-    setState(() {
-      _isMirrorMode = !_isMirrorMode;
-    });
-
-    if (_isMirrorMode) {
-      _speak('Spiegel-Modus aktiviert. Lass mich dein Outfit analysieren!');
-      HapticFeedback.mediumImpact();
-
-      // Starte Outfit-Analyse nach 2 Sekunden
-      Future.delayed(const Duration(seconds: 2), () {
-        _analyzeOutfit();
+    _cameraBusy = true;
+    try {
+      final permission = await Permission.camera.request();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!permission.isGranted) {
+        _showPermissionDialog();
+        return;
+      }
+      final cameras = await availableCameras();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final lens = cameras.firstWhere(
+        (camera) => camera.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
+      final camera = CameraController(lens, ResolutionPreset.high, enableAudio: false);
+      _cameraController = camera;
+      await camera.initialize();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+        await _releaseCamera();
+        return;
+      }
+      setState(() {
+        _isMirrorMode = true;
+        _isCameraInitialized = true;
       });
-    } else {
-      _speak('Spiegel-Modus deaktiviert.');
+      HapticFeedback.mediumImpact();
+    } catch (_) {
+      await _releaseCamera();
+      if (mounted) _showPermissionDialog();
+    } finally {
+      _cameraBusy = false;
     }
   }
 
   Future<void> _analyzeOutfit() async {
-    if (!_isMirrorMode || _cameraController == null) return;
-
+    final camera = _cameraController;
+    if (!_isMirrorMode || camera == null || _isAnalyzing) return;
+    final api = context.read<JarvizService>();
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    final yes = await confirmAction(context, 'Outfit analysieren?',
+        'Ein Foto wird jetzt aufgenommen und über den lokalen Server zur '
+        'Stilberatung an OpenAI gesendet. Es können API-Kosten anfallen.',
+        yes: 'Foto aufnehmen und senden');
+    if (!yes || !mounted || !_isMirrorMode || _auth.currentUser?.uid != uid) return;
     setState(() => _isAnalyzing = true);
-
     try {
-      // Foto aufnehmen
-      final image = await _cameraController!.takePicture();
-
-      // OpenAI Vision API für Outfit-Analyse
-      final analysis = await _analyzeImageWithAI(File(image.path));
-
-      setState(() {
-        _isAnalyzing = false;
-        _lastAdvice = analysis;
-      });
-
-      // Zeige Analyse
-      _showStyleAnalysis(analysis);
-    } catch (e) {
-      setState(() => _isAnalyzing = false);
-      _speak('Entschuldigung, bei der Analyse ist ein Fehler aufgetreten.');
+      if (await api.modelAvailable() != true) throw StateError('Offline');
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true || !_isMirrorMode) return;
+      final image = await camera.takePicture();
+      final bytes = await _readAndRemove(image.path);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
+          !_isMirrorMode || _auth.currentUser?.uid != uid) return;
+      final analysis = await api.analyzeOutfit(bytes);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true && _isMirrorMode) {
+        _showStyleAnalysis(analysis);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Keine Bildanalyse möglich. Prüfe Server, Modell und Kamera.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _isAnalyzing = false);
     }
   }
 
-  Future<String> _analyzeImageWithAI(File imageFile) async {
+  Future<Uint8List> _readAndRemove(String path) async {
+    final file = File(path);
     try {
-      // Bild zu Base64 konvertieren
-      final bytes = await imageFile.readAsBytes();
-      final base64Image = base64Encode(bytes);
-
-      // OpenAI API Call
-      final response = await http.post(
-        Uri.parse('https://api.openai.com/v1/chat/completions'),
-        headers: {
-          'Authorization': 'Bearer $_openAiApiKey',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': 'gpt-4-vision-preview',
-          'messages': [
-            {
-              'role': 'system',
-              'content': 'Du bist ein freundlicher, humorvoller Modeberater namens $_avatarName. '
-                  'Analysiere das Outfit und gib konstruktives, positives Feedback. '
-                  'Sei ehrlich aber immer ermutigend. Verwende Emojis und sei persönlich.'
-            },
-            {
-              'role': 'user',
-              'content': [
-                {
-                  'type': 'text',
-                  'text': 'Analysiere mein Outfit und gib mir Stil-Tipps!'
-                },
-                {
-                  'type': 'image_url',
-                  'image_url': {'url': 'data:image/jpeg;base64,$base64Image'}
-                }
-              ]
-            }
-          ],
-          'max_tokens': 300,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['choices'][0]['message']['content'];
-      } else {
-        throw Exception('API Error: ${response.statusCode}');
-      }
-    } catch (e) {
-      print('AI Analysis error: $e');
-      // Fallback-Antwort
-      return 'Du siehst heute richtig gut aus! Du geiles Stück '
-          'Was brauchst du Heute? Vielleicht was zum ausgehen? '
-          'Mit einer schönen Uhr oder eine Kette könnte das Outfit noch mehr aufwerten!';
+      return await file.readAsBytes();
+    } finally {
+      await file.delete();
     }
   }
 
@@ -469,7 +387,6 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
       ),
     );
 
-    _speak(analysis);
   }
 
   Future<void> _saveStyleAdvice(String advice) async {
@@ -498,153 +415,10 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
     }
   }
 
-  void _toggleChat() {
-    setState(() {
-      _showChat = !_showChat;
-    });
-
-    if (_showChat && _chatMessages.isEmpty) {
-      _addChatMessage(
-          'assistant', 'Hey! Ich bin $_avatarName. Frag mich alles! 😊');
-    }
-  }
-
-  void _startListening() async {
-    if (!_isListening && _speech.isAvailable) {
-      setState(() => _isListening = true);
-
-      await _speech.listen(
-        onResult: (result) {
-          setState(() {
-            _speechText = result.recognizedWords;
-          });
-
-          if (result.finalResult) {
-            _processSpeechInput(result.recognizedWords);
-            setState(() => _isListening = false);
-          }
-        },
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 3),
-        partialResults: true,
-        localeId: 'de_DE',
-      );
-    } else {
-      setState(() => _isListening = false);
-      await _speech.stop();
-    }
-  }
-
-  void _processSpeechInput(String input) {
-    _addChatMessage('user', input);
-    _generateAIResponse(input);
-  }
-
-  void _sendChatMessage() {
-    if (_chatController.text.trim().isEmpty) return;
-
-    final message = _chatController.text.trim();
-    _addChatMessage('user', message);
-    _chatController.clear();
-
-    _generateAIResponse(message);
-  }
-
-  void _addChatMessage(String sender, String message) {
-    setState(() {
-      _chatMessages.add({
-        'sender': sender,
-        'message': message,
-        'timestamp': DateTime.now().toString(),
-      });
-    });
-
-    // Scroll to bottom
-    Future.delayed(const Duration(milliseconds: 100), () {
-      _chatScrollController.animateTo(
-        _chatScrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
-    });
-  }
-
-  Future<void> _generateAIResponse(String userInput) async {
-    try {
-      // Zeige Typing-Indikator
-      _addChatMessage('assistant', '...');
-
-      final response = await http.post(
-        Uri.parse('https://api.openai.com/v1/chat/completions'),
-        headers: {
-          'Authorization': 'Bearer $_openAiApiKey',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': 'gpt-4',
-          'messages': [
-            {
-              'role': 'system',
-              'content':
-                  'Du bist $_avatarName, ein freundlicher KI-Avatar in der MukkeApp. '
-                      'Persönlichkeit: Humor ${_avatarPersonality["humor"]}, '
-                      'Empathie ${_avatarPersonality["empathy"]}, '
-                      'Kreativität ${_avatarPersonality["creativity"]}, '
-                      'Unterstützung ${_avatarPersonality["supportiveness"]}. '
-                      'Sei persönlich, verwende Emojis und halte Antworten kurz aber hilfreich.'
-            },
-            {'role': 'user', 'content': userInput}
-          ],
-          'max_tokens': 150,
-          'temperature': 0.8,
-        }),
-      );
-
-      // Entferne Typing-Indikator
-      setState(() {
-        _chatMessages.removeLast();
-      });
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final aiResponse = data['choices'][0]['message']['content'];
-
-        _addChatMessage('assistant', aiResponse);
-        _speak(aiResponse);
-
-        // Update Avatar Mood basierend auf Konversation
-        _updateAvatarMood(userInput, aiResponse);
-      } else {
-        throw Exception('API Error: ${response.statusCode}');
-      }
-    } catch (e) {
-      // Entferne Typing-Indikator bei Fehler
-      setState(() {
-        if (_chatMessages.isNotEmpty &&
-            _chatMessages.last['message'] == '...') {
-          _chatMessages.removeLast();
-        }
-      });
-
-      print('AI Response error: $e');
-      _addChatMessage('assistant',
-          'Ups, da ist etwas schief gelaufen. Versuch es nochmal! 😅');
-    }
-  }
-
-  void _updateAvatarMood(String userInput, String aiResponse) {
-    // Einfache Stimmungsanalyse
-    final lowerInput = userInput.toLowerCase();
-
-    if (lowerInput.contains('traurig') || lowerInput.contains('schlecht')) {
-      setState(() => _avatarMood = 'empathetic');
-    } else if (lowerInput.contains('super') || lowerInput.contains('toll')) {
-      setState(() => _avatarMood = 'excited');
-    } else if (lowerInput.contains('hilfe') || lowerInput.contains('problem')) {
-      setState(() => _avatarMood = 'helpful');
-    } else {
-      setState(() => _avatarMood = 'happy');
-    }
+  Future<void> _openAssistant() async {
+    if (_isAnalyzing || _cameraBusy) return;
+    if (_isMirrorMode) await _toggleMirrorMode();
+    if (mounted) Navigator.of(context).pushNamed(assistantRoute);
   }
 
   Future<void> _speak(String text) async {
@@ -725,150 +499,6 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
     } catch (e) {
       print('Save settings error: $e');
     }
-  }
-
-  Widget _buildChatView() {
-    return Column(
-      children: [
-        // Chat Messages
-        Expanded(
-          child: ListView.builder(
-            controller: _chatScrollController,
-            padding: const EdgeInsets.all(16),
-            itemCount: _chatMessages.length,
-            itemBuilder: (context, index) {
-              final message = _chatMessages[index];
-              final isUser = message['sender'] == 'user';
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Row(
-                  mainAxisAlignment:
-                      isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (!isUser) ...[
-                      CircleAvatar(
-                        radius: 16,
-                        backgroundColor: AppColors.primary,
-                        child: Icon(
-                          _getAvatarIcon(),
-                          size: 20,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isUser
-                              ? AppColors.primary
-                              : AppColors.surfaceDark,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(20),
-                            topRight: const Radius.circular(20),
-                            bottomLeft: Radius.circular(isUser ? 20 : 4),
-                            bottomRight: Radius.circular(isUser ? 4 : 20),
-                          ),
-                        ),
-                        child: Text(
-                          message['message']!,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (isUser) ...[
-                      const SizedBox(width: 8),
-                      const CircleAvatar(
-                        radius: 16,
-                        backgroundColor: AppColors.accent,
-                        child: Icon(
-                          Icons.person,
-                          size: 20,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-
-        // Chat Input
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceDark,
-            boxShadow: [
-              BoxShadow(
-                color: Color.fromRGBO(0, 0, 0, 0.3),
-                blurRadius: 10,
-                offset: const Offset(0, -2),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: _startListening,
-                icon: Icon(
-                  _isListening ? Icons.mic : Icons.mic_none,
-                  color: _isListening ? Colors.red : AppColors.primary,
-                ),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _chatController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    hintText:
-                        _isListening ? _speechText : 'Nachricht schreiben...',
-                    hintStyle: TextStyle(color: Color.fromRGBO(0, 0, 0, 0.5)),
-                    filled: true,
-                    fillColor: Color.fromRGBO(0, 0, 0, 0.5),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(30),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                  ),
-                  onSubmitted: (_) => _sendChatMessage(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [AppColors.primary, AppColors.accent],
-                  ),
-                  shape: BoxShape.circle,
-                ),
-                child: IconButton(
-                  onPressed: _sendChatMessage,
-                  icon: const Icon(
-                    Icons.send,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _buildMirrorOverlay() {
@@ -999,9 +629,8 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
               child: GestureDetector(
                 onTap: _analyzeOutfit,
                 child: Container(
-                  width: 200,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 32,
+                    horizontal: 16,
                     vertical: 16,
                   ),
                   decoration: BoxDecoration(
@@ -1018,7 +647,7 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
                     ],
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: const [
                       Icon(
                         Icons.camera,
@@ -1045,14 +674,11 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
 
   @override
   void dispose() {
-    _cameraController?.dispose();
+    _releaseCamera();
     _pulseController.dispose();
     _floatController.dispose();
     _glowController.dispose();
     _waveController.dispose();
-    _chatController.dispose();
-    _chatScrollController.dispose();
-    _speech.stop();
     _flutterTts.stop();
     super.dispose();
   }
@@ -1068,10 +694,11 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
         actions: [
           IconButton(
             icon: Icon(
-              _showChat ? Icons.close : Icons.chat,
+              Icons.chat,
               color: AppColors.primary,
             ),
-            onPressed: _toggleChat,
+            tooltip: 'Jarviz öffnen',
+            onPressed: _openAssistant,
           ),
         ],
       ),
@@ -1093,7 +720,7 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
           ),
 
           // Hauptinhalt
-          if (!_showChat) _buildMainView() else _buildChatView(),
+          _buildMainView(),
 
           // Spiegel-Overlay
           if (_isMirrorMode) _buildMirrorOverlay(),
@@ -1179,38 +806,6 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
                                   color: Colors.white,
                                 ),
 
-                                // Speaking Indicator
-                                if (_isListening)
-                                  Positioned(
-                                    bottom: 10,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.red,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Row(
-                                        children: const [
-                                          Icon(
-                                            Icons.mic,
-                                            size: 16,
-                                            color: Colors.white,
-                                          ),
-                                          SizedBox(width: 4),
-                                          Text(
-                                            'Hört zu',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
                               ],
                             ),
                           ),
@@ -1259,8 +854,8 @@ class _MukkeAvatarScreenState extends State<MukkeAvatarScreen>
           _buildFeatureCard(
             icon: Icons.mic,
             title: 'Sprachsteuerung',
-            subtitle: 'Sprich mit deinem Avatar',
-            onTap: _startListening,
+            subtitle: 'Öffne den gemeinsamen Jarviz-Chat',
+            onTap: _openAssistant,
             gradient: [AppColors.accent, Colors.purple],
           ),
 

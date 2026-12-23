@@ -3,9 +3,6 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 /// Simple .env wrapper so you can keep using `Env.*` everywhere.
 /// Be sure to call `await dotenv.load(fileName: ".env");` in `main()` before `runApp()`.
 class Env {
-  // ===== OpenAI =====
-  static String get openAiApiKey => dotenv.maybeGet('OPENAI_API_KEY') ?? '';
-
   // ===== Firebase =====
   static String get firebaseApiKey => dotenv.maybeGet('FIREBASE_API_KEY') ?? '';
   static String get firebaseAuthDomain =>

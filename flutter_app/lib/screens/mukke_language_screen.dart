@@ -1,22 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:camera/camera.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:google_ml_kit/google_ml_kit.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
+import '../jarviz/commands.dart' show languages;
+import '../jarviz/translate.dart';
 import '../utils/constants.dart';
 
 class MukkeLanguageScreen extends StatefulWidget {
-  const MukkeLanguageScreen({super.key});
+  const MukkeLanguageScreen({super.key, this.initialLanguage});
+
+  final String? initialLanguage;
 
   @override
-  _MukkeLanguageScreenState createState() => _MukkeLanguageScreenState();
+  State<MukkeLanguageScreen> createState() => _MukkeLanguageScreenState();
 }
 
 class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
@@ -24,19 +26,6 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
   // Firebase
   final _auth = FirebaseAuth.instance;
   final _firestore = FirebaseFirestore.instance;
-
-  // Speech & TTS
-  final stt.SpeechToText _speech = stt.SpeechToText();
-  final FlutterTts _flutterTts = FlutterTts();
-  final bool _isListening = false;
-  final String _spokenText = '';
-
-  // Camera for translation
-  CameraController? _cameraController;
-  List<CameraDescription>? _cameras;
-  bool _isCameraInitialized = false;
-  final bool _isTranslating = false;
-  final TextRecognizer _textRecognizer = GoogleMlKit.vision.textRecognizer();
 
   // Animation Controllers
   late AnimationController _pulseController;
@@ -54,8 +43,6 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
 
   // Current Lesson
   Map<String, dynamic>? _currentLesson;
-  final int _currentQuestionIndex = 0;
-  final int _correctAnswers = 0;
 
   // Available Languages
   final List<Map<String, dynamic>> _languages = [
@@ -194,9 +181,18 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
   void initState() {
     super.initState();
     _initializeAnimations();
-    _initializeSpeech();
     _loadUserProgress();
-    _checkCameraPermission();
+    final code = widget.initialLanguage?.trim().toLowerCase();
+    if (code != null && code.isNotEmpty) {
+      final match = _languages.where((language) => language['code'] == code).firstOrNull;
+      if (match != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+            _selectLanguage(match);
+          }
+        });
+      }
+    }
   }
 
   void _initializeAnimations() {
@@ -221,11 +217,6 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
     )..repeat(reverse: true);
   }
 
-  Future<void> _initializeSpeech() async {
-    await _speech.initialize();
-    await _flutterTts.setLanguage('de-DE');
-  }
-
   Future<void> _loadUserProgress() async {
     try {
       final user = _auth.currentUser;
@@ -238,7 +229,7 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
           .doc('stats')
           .get();
 
-      if (doc.exists) {
+      if (mounted && doc.exists) {
         setState(() {
           _userProgress = doc.data()!;
           _streak = _userProgress['streak'] ?? 0;
@@ -248,25 +239,6 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
       }
     } catch (e) {
       print('Load progress error: $e');
-    }
-  }
-
-  Future<void> _checkCameraPermission() async {
-    try {
-      _cameras = await availableCameras();
-      if (_cameras!.isNotEmpty) {
-        _cameraController = CameraController(
-          _cameras!.first,
-          ResolutionPreset.high,
-          enableAudio: false,
-        );
-        await _cameraController!.initialize();
-        setState(() {
-          _isCameraInitialized = true;
-        });
-      }
-    } catch (e) {
-      print('Camera initialization error: $e');
     }
   }
 
@@ -317,7 +289,7 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
               ),
               const SizedBox(height: 8),
               Text(
-                'Wähle deinen Lernbereich',
+                'Einstieg mit einer kurzen Begrüßungsübung',
                 style: TextStyle(
                   fontSize: 16,
                   color: Colors.white.withOpacity(0.7),
@@ -407,7 +379,7 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
   }
 
   void _startLesson(String lessonType) {
-    // Generate lesson content based on type
+    // Start the introductory exercise in the selected language.
     _generateLesson(lessonType);
 
     Navigator.push(
@@ -425,28 +397,41 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
   }
 
   void _generateLesson(String lessonType) {
-    // Sample lesson structure (would be fetched from API)
+    // A common greeting exercise in each target language.
+    const greetings = {
+      'en': ['Hello', 'Goodbye', 'Thanks', 'Please', 'How are you?', 'Good morning'],
+      'es': ['Hola', 'Adiós', 'Gracias', 'Por favor', '¿Cómo estás?', 'Buenos días'],
+      'fr': ['Bonjour', 'Au revoir', 'Merci', 'S’il te plaît', 'Comment ça va ?', 'Bonjour'],
+      'it': ['Ciao', 'Arrivederci', 'Grazie', 'Per favore', 'Come stai?', 'Buongiorno'],
+      'pt': ['Olá', 'Adeus', 'Obrigado', 'Por favor', 'Como vai?', 'Bom dia'],
+      'nl': ['Hallo', 'Tot ziens', 'Bedankt', 'Alsjeblieft', 'Hoe gaat het?', 'Goedemorgen'],
+      'ru': ['Привет', 'До свидания', 'Спасибо', 'Пожалуйста', 'Как дела?', 'Доброе утро'],
+      'ja': ['こんにちは', 'さようなら', 'ありがとう', 'お願いします', '元気ですか？', 'おはようございます'],
+      'ko': ['안녕하세요', '안녕히 가세요', '감사합니다', '부탁합니다', '잘 지내세요?', '좋은 아침이에요'],
+      'zh': ['你好', '再见', '谢谢', '请', '你好吗？', '早上好'],
+    };
+    final words = greetings[_selectedLanguageCode]!;
     _currentLesson = {
       'type': lessonType,
       'questions': [
         {
           'type': 'translate',
           'question': 'Hallo',
-          'answer': 'Hello',
-          'options': ['Hello', 'Goodbye', 'Thanks', 'Please'],
+          'answer': words[0],
+          'options': words.take(4).toList()..shuffle(),
         },
         {
           'type': 'speak',
-          'phrase': 'Wie geht es dir?',
-          'translation': 'How are you?',
+          'phrase': words[4],
+          'translation': 'Wie geht es dir?',
         },
         {
           'type': 'listen',
-          'audio': 'Good morning',
+          'audio': words[5],
           'options': [
             'Guten Morgen',
             'Gute Nacht',
-            'Guten Tag',
+            'Vielen Dank',
             'Auf Wiedersehen'
           ],
           'correct': 0,
@@ -600,23 +585,17 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => LiveTranslatorScreen(
-          cameraController: _cameraController,
-        ),
+        builder: (_) => LiveTranslatorScreen(initialLanguage: _selectedLanguageCode),
       ),
     );
   }
 
   @override
   void dispose() {
-    _cameraController?.dispose();
     _pulseController.dispose();
     _waveController.dispose();
     _progressController.dispose();
     _glowController.dispose();
-    _speech.stop();
-    _flutterTts.stop();
-    _textRecognizer.close();
     super.dispose();
   }
 
@@ -665,7 +644,7 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            'Lerne mit KI-Avatar & Live-Übersetzung',
+                            'Sprachen üben und Texte übersetzen',
                             style: TextStyle(
                               color: Colors.white70,
                               fontSize: 16,
@@ -756,7 +735,7 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Live Übersetzer',
+                              'Übersetzer',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 20,
@@ -765,7 +744,7 @@ class _MukkeLanguageScreenState extends State<MukkeLanguageScreen>
                             ),
                             SizedBox(height: 4),
                             Text(
-                              'Kamera-Übersetzung & Spracherkennung',
+                              'Deutschen Text scannen oder eintippen',
                               style: TextStyle(
                                 color: Colors.white70,
                                 fontSize: 14,
@@ -1049,13 +1028,12 @@ class LessonScreen extends StatefulWidget {
   });
 
   @override
-  _LessonScreenState createState() => _LessonScreenState();
+  State<LessonScreen> createState() => _LessonScreenState();
 }
 
 class _LessonScreenState extends State<LessonScreen>
     with TickerProviderStateMixin {
   final FlutterTts _flutterTts = FlutterTts();
-  final stt.SpeechToText _speech = stt.SpeechToText();
 
   late AnimationController _progressController;
   late AnimationController _correctController;
@@ -1084,7 +1062,6 @@ class _LessonScreenState extends State<LessonScreen>
     );
 
     _initializeTTS();
-    _speech.initialize();
   }
 
   Future<void> _initializeTTS() async {
@@ -1101,8 +1078,8 @@ class _LessonScreenState extends State<LessonScreen>
     });
 
     final question = widget.lesson['questions'][_currentQuestionIndex];
-    _isCorrect = answer == question['answer'] ||
-        answer == question['options'][question['correct']];
+    final expected = question['answer'] ?? question['options'][question['correct']];
+    _isCorrect = answer == expected;
 
     if (_isCorrect) {
       _correctAnswers++;
@@ -1116,7 +1093,7 @@ class _LessonScreenState extends State<LessonScreen>
     }
 
     Future.delayed(const Duration(seconds: 2), () {
-      _nextQuestion();
+      if (mounted) _nextQuestion();
     });
   }
 
@@ -1131,7 +1108,9 @@ class _LessonScreenState extends State<LessonScreen>
       _correctController.reset();
       _progressController.forward();
     } else {
-      widget.onComplete(_correctAnswers, widget.lesson['questions'].length);
+      final questions = widget.lesson['questions'] as List;
+      widget.onComplete(_correctAnswers,
+          questions.where((item) => item['type'] != 'speak').length);
     }
   }
 
@@ -1145,7 +1124,6 @@ class _LessonScreenState extends State<LessonScreen>
     _correctController.dispose();
     _wrongController.dispose();
     _flutterTts.stop();
-    _speech.stop();
     super.dispose();
   }
 
@@ -1450,29 +1428,26 @@ class _LessonScreenState extends State<LessonScreen>
 
         const Spacer(),
 
-        // Record Button
+        // Ungraded speaking practice, without recording.
         GestureDetector(
-          onTap: () {
-            // Start recording
-            _checkAnswer('correct'); // Simplified for demo
-          },
+          onTap: _nextQuestion,
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 20),
             decoration: BoxDecoration(
-              color: Colors.red,
+              color: AppColors.primary,
               borderRadius: BorderRadius.circular(16),
             ),
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  Icons.mic,
+                  Icons.check_rounded,
                   color: Colors.white,
                 ),
                 SizedBox(width: 12),
                 Text(
-                  'Aufnahme starten',
+                  'Weiter ohne Aufnahme',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -1599,343 +1574,195 @@ class _LessonScreenState extends State<LessonScreen>
   }
 }
 
-// Live Translator Screen
 class LiveTranslatorScreen extends StatefulWidget {
-  final CameraController? cameraController;
+  const LiveTranslatorScreen({super.key, this.initialLanguage});
 
-  const LiveTranslatorScreen({
-    super.key,
-    this.cameraController,
-  });
+  final String? initialLanguage;
 
   @override
-  _LiveTranslatorScreenState createState() => _LiveTranslatorScreenState();
+  State<LiveTranslatorScreen> createState() => _LiveTranslatorScreenState();
 }
 
 class _LiveTranslatorScreenState extends State<LiveTranslatorScreen> {
-  final TextRecognizer _textRecognizer = GoogleMlKit.vision.textRecognizer();
-  final FlutterTts _flutterTts = FlutterTts();
-  bool _isProcessing = false;
-  String _recognizedText = '';
-  String _translatedText = '';
-  String _targetLanguage = 'en';
+  final _text = TextEditingController();
+  final _tts = FlutterTts();
+  late String _target;
+  bool _busy = false;
+  String _result = '';
 
-  final List<Map<String, String>> _languages = [
-    {'code': 'en', 'name': 'Englisch', 'flag': '🇬🇧'},
-    {'code': 'es', 'name': 'Spanisch', 'flag': '🇪🇸'},
-    {'code': 'fr', 'name': 'Französisch', 'flag': '🇫🇷'},
-    {'code': 'it', 'name': 'Italienisch', 'flag': '🇮🇹'},
-    {'code': 'zh', 'name': 'Chinesisch', 'flag': '🇨🇳'},
-    {'code': 'ja', 'name': 'Japanisch', 'flag': '🇯🇵'},
-  ];
-
-  Future<void> _scanText() async {
-    if (_isProcessing || widget.cameraController == null) return;
-
-    setState(() => _isProcessing = true);
-
-    try {
-      final image = await widget.cameraController!.takePicture();
-      final inputImage = InputImage.fromFilePath(image.path);
-      final recognizedText = await _textRecognizer.processImage(inputImage);
-
-      setState(() {
-        _recognizedText = recognizedText.text;
-      });
-
-      if (_recognizedText.isNotEmpty) {
-        await _translateText(_recognizedText);
-      }
-    } catch (e) {
-      print('Text recognition error: $e');
-    } finally {
-      setState(() => _isProcessing = false);
-    }
-  }
-
-  Future<void> _translateText(String text) async {
-    try {
-      // Simulate translation (would use Google Translate API in production)
-      final response = await http.post(
-        Uri.parse('https://api.openai.com/v1/chat/completions'),
-        headers: {
-          'Authorization': 'Bearer ${Env.openAiApiKey}',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': 'gpt-3.5-turbo',
-          'messages': [
-            {
-              'role': 'system',
-              'content': 'Translate the following text to $_targetLanguage. '
-                  'Only provide the translation, no explanations.',
-            },
-            {
-              'role': 'user',
-              'content': text,
-            }
-          ],
-          'max_tokens': 100,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        setState(() {
-          _translatedText = data['choices'][0]['message']['content'];
-        });
-
-        // Speak translation
-        await _flutterTts.setLanguage(_targetLanguage);
-        await _flutterTts.speak(_translatedText);
-      }
-    } catch (e) {
-      print('Translation error: $e');
-    }
+  @override
+  void initState() {
+    super.initState();
+    _target = languages.containsValue(widget.initialLanguage)
+        ? widget.initialLanguage!
+        : 'en';
   }
 
   @override
   void dispose() {
-    _textRecognizer.close();
-    _flutterTts.stop();
+    _text.dispose();
+    _tts.stop();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Live Übersetzer'),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: Stack(
-        children: [
-          // Camera Preview
-          if (widget.cameraController != null &&
-              widget.cameraController!.value.isInitialized)
-            Positioned.fill(
-              child: CameraPreview(widget.cameraController!),
-            ),
-
-          // Overlay
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withOpacity(0.7),
-                    Colors.transparent,
-                    Colors.transparent,
-                    Colors.black.withOpacity(0.7),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // Language Selector
-          Positioned(
-            top: 100,
-            left: 20,
-            right: 20,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.5),
-                borderRadius: BorderRadius.circular(30),
-              ),
-              child: Row(
-                children: [
-                  const Text(
-                    'Übersetzen nach:',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SizedBox(
-                      height: 40,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: _languages.length,
-                        itemBuilder: (context, index) {
-                          final lang = _languages[index];
-                          final isSelected = lang['code'] == _targetLanguage;
-
-                          return GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                _targetLanguage = lang['code']!;
-                              });
-                            },
-                            child: Container(
-                              margin: const EdgeInsets.only(right: 8),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? AppColors.primary
-                                    : Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(lang['flag']!),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    lang['name']!,
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Scan Button
-          Positioned(
-            bottom: 100,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: GestureDetector(
-                onTap: _scanText,
-                child: Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppColors.primary, AppColors.accent],
-                    ),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withOpacity(0.5),
-                        blurRadius: 20,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: _isProcessing
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.camera,
-                          size: 40,
-                          color: Colors.white,
-                        ),
-                ),
-              ),
-            ),
-          ),
-
-          // Results
-          if (_recognizedText.isNotEmpty)
-            Positioned(
-              bottom: 200,
-              left: 20,
-              right: 20,
-              child: Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.8),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: AppColors.primary,
-                    width: 2,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.text_fields,
-                          color: Colors.white70,
-                          size: 20,
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Original:',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _recognizedText,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                      ),
-                    ),
-                    if (_translatedText.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      const Divider(color: Colors.white24),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.translate,
-                            color: AppColors.primary,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Übersetzung:',
-                            style: TextStyle(
-                              color: AppColors.primary,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _translatedText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+  Future<void> _scan() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _result = '';
+    });
+    try {
+      // The system camera owns the preview and closes it on return.
+      final file = await ImagePicker().pickImage(source: ImageSource.camera);
+      if (file == null) return;
+      try {
+        if (!mounted) return;
+        final reader = TextRecognizer();
+        try {
+          final scan = await reader.processImage(InputImage.fromFilePath(file.path));
+          if (!mounted) return;
+          if (scan.text.trim().isEmpty) {
+            setState(() => _result = 'Kein Text erkannt. Versuche ein schärferes Foto.');
+            return;
+          }
+          _text.text = scan.text.trim();
+        } finally {
+          await reader.close();
+        }
+      } finally {
+        try {
+          await File(file.path).delete();
+        } on FileSystemException {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Das Kamerabild konnte nicht aus dem Cache entfernt werden.'),
+            ));
+          }
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _result = 'Scan fehlgeschlagen. Prüfe den Kamerazugriff '
+            'oder gib den deutschen Text direkt ein.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
-}
 
-class Env {
-  static var openAiApiKey;
+  Future<void> _translate() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _result = '';
+    });
+    try {
+      final response = await translateGerman(context, _text.text, _target);
+      if (mounted) setState(() => _result = response);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _speakTranslation() async {
+    final words = _result.substring(0, _result.length - translationCredit.length);
+    try {
+      await _tts.setLanguage(_target);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        await _tts.speak(words);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Für diese Sprache ist keine Stimme verfügbar.')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Übersetzer')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              TextField(
+                controller: _text,
+                readOnly: _busy,
+                minLines: 3,
+                maxLines: 8,
+                onChanged: (_) {
+                  if (_result.isNotEmpty) setState(() => _result = '');
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Deutsch',
+                  hintText: 'Text eingeben oder mit der Kamera scannen',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _busy ? null : _scan,
+                  icon: const Icon(Icons.document_scanner_outlined),
+                  label: const Text('Deutschen Text scannen'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _target,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Zielsprache'),
+                items: [
+                  for (final language in languages.entries)
+                    DropdownMenuItem(value: language.value, child: Text(language.key)),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (language) {
+                        if (language == null) return;
+                        setState(() {
+                          _target = language;
+                          _result = '';
+                        });
+                      },
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _busy ? null : _translate,
+                icon: const Icon(Icons.translate),
+                label: const Text('Mit Google übersetzen'),
+              ),
+              if (_busy)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: LinearProgressIndicator(),
+                ),
+              if (_result.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                SelectableText(_result, style: const TextStyle(fontSize: 18)),
+                if (_result.endsWith(translationCredit))
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _speakTranslation,
+                      icon: const Icon(Icons.volume_up_outlined),
+                      label: const Text('Übersetzung vorlesen'),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 18),
+              const Text(
+                'Dein Text wird auf dem Gerät übersetzt. Die maschinelle '
+                'Übersetzung mit Google Translate kann Fehler enthalten.',
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 // Custom Painter

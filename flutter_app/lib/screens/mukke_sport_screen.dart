@@ -4,7 +4,8 @@ import 'dart:async';
 import 'dart:math';
 
 class MukkeSportScreen extends StatefulWidget {
-  const MukkeSportScreen({super.key});
+  const MukkeSportScreen({super.key, this.initialGoal});
+  final String? initialGoal;
 
   @override
   State<MukkeSportScreen> createState() => _MukkeSportScreenState();
@@ -96,6 +97,7 @@ class _MukkeSportScreenState extends State<MukkeSportScreen>
   void initState() {
     super.initState();
     _initializeAnimations();
+    if (_goals.contains(widget.initialGoal)) _selectedGoal = widget.initialGoal!;
     _loadUserData();
   }
 
@@ -131,6 +133,7 @@ class _MukkeSportScreenState extends State<MukkeSportScreen>
     // TODO: Load from Firebase/Local Storage
     // Simulierte Daten aus dem Profil
     Future.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
       setState(() {
         _coachMessage = 'Willkommen zurück! Bereit für dein Training? 🔥';
       });

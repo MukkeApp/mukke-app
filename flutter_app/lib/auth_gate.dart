@@ -5,7 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'package:mukke_app/screens/mukke_home_screen.dart'; // enthält class HomeScreen
 import 'package:mukke_app/screens/register_screen_.dart'; // enthält RegisterScreen + AuthFormMode
-import 'package:mukke_app/services/boss_access_service.dart';
+import 'package:mukke_app/security/boss_access.dart';
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
@@ -15,12 +15,6 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<User?>(
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
-        // Debug-Info (siehst du im Terminal bei flutter run)
-        if (kDebugMode) {
-          final u = snapshot.data;
-          debugPrint('[AuthGate] user=${u?.uid} email=${u?.email}');
-        }
-
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
@@ -47,7 +41,7 @@ class AuthGate extends StatelessWidget {
         return Stack(
           children: [
             const HomeScreen(),
-            if (kDebugMode) _DebugAuthOverlay(user: snapshot.data!),
+            if (kDebugMode) const _DebugAuthOverlay(),
           ],
         );
       },
@@ -56,12 +50,11 @@ class AuthGate extends StatelessWidget {
 }
 
 class _DebugAuthOverlay extends StatelessWidget {
-  final User user;
-  const _DebugAuthOverlay({required this.user});
+  const _DebugAuthOverlay();
 
   @override
   Widget build(BuildContext context) {
-    final isBoss = BossAccessService().isBoss(user);
+    final isBoss = BossAccess.isBoss(context);
 
     return Positioned(
       left: 12,
@@ -82,7 +75,7 @@ class _DebugAuthOverlay extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'DEBUG: ${isBoss ? "BOSS" : "USER"} • ${user.email ?? user.uid}',
+                  'DEBUG: ${isBoss ? "BOSS" : "USER"}',
                   style: const TextStyle(color: Colors.white, fontSize: 12),
                   overflow: TextOverflow.ellipsis,
                 ),

@@ -1,3 +1,4 @@
+import '../jarviz/entry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:math' as math;
@@ -178,7 +179,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               children: [
                 // Header mit MUKKE Logo
                 Container(
-                  height: 180,
+                  height: 150,
                   padding: const EdgeInsets.all(20),
                   child: Stack(
                     alignment: Alignment.center,
@@ -276,6 +277,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                     ],
                   ),
+                ),
+
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: JarvizLaunch(),
                 ),
 
                 // Grid Menu

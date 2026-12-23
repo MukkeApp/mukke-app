@@ -1,3 +1,5 @@
+import 'jarviz/entry.dart';
+import 'jarviz/commands.dart' show destinations;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -111,7 +113,7 @@ class MukkeApp extends StatelessWidget {
         ChangeNotifierProvider<LanguageProvider>(
             create: (_) => LanguageProvider()),
         Provider<FirebaseService>(create: (_) => FirebaseService()),
-        Provider<JarvizService>(create: (_) => JarvizService()),
+        Provider<JarvizService>(create: (_) => JarvizService(), dispose: (_, api) => api.dispose()),
         Provider<AuthService>(create: (_) => AuthService()),
         Provider<PaymentService>(create: (_) => PaymentService()),
         Provider<BossAllowlist>(create: (_) => BossAllowlist.fromEnv()),
@@ -119,7 +121,7 @@ class MukkeApp extends StatelessWidget {
           create: (ctx) => RoleResolver(ctx.read<BossAllowlist>()),
         ),
       ],
-      child: Consumer2<ThemeProvider, LanguageProvider>(
+      child: JarvizSession(child: Consumer2<ThemeProvider, LanguageProvider>(
         builder: (context, themeProvider, languageProvider, child) {
           return MaterialApp(
             title: 'MukkeApp',
@@ -197,23 +199,37 @@ class MukkeApp extends StatelessWidget {
             },
           );
         },
-      ),
+      )),
     );
   }
 
+  String? _option(BuildContext context) {
+    final arg = ModalRoute.of(context)?.settings.arguments;
+    return arg is String ? arg : null;
+  }
+
   Map<String, WidgetBuilder> get _routes => {
+    assistantRoute: (_) => const JarvizScreen(),
+    for (final route in _screens.entries)
+      route.key: destinations.containsKey(route.key) &&
+              route.key != AppRoutes.avatar && route.key != AppRoutes.fashion
+          ? (context) => WithJarviz(child: route.value(context))
+          : route.value,
+  };
+
+  Map<String, WidgetBuilder> get _screens => {
     // ⚠️ KEIN AppRoutes.home ('/') hier!
     AppRoutes.profile: (context) => const ProfileScreen(),
-    AppRoutes.music: (context) => const MukkeMusicScreen(),
+    AppRoutes.music: (context) => MukkeMusicScreen(initialMode: _option(context)),
     AppRoutes.kiMusic: (context) => const KiMusicScreen(),
     AppRoutes.dating: (context) => const DatingProfileScreen(),
-    AppRoutes.sport: (context) => const MukkeSportScreen(),
+    AppRoutes.sport: (context) => MukkeSportScreen(initialGoal: _option(context)),
     AppRoutes.challenges: (context) => const MukkeRealChallengeScreen(),
     AppRoutes.games: (context) => const MukkeGamesScreen(),
     AppRoutes.avatar: (context) => const MukkeAvatarScreen(),
     AppRoutes.tracking: (context) => const MukkeTrackingScreen(),
-    AppRoutes.fashion: (context) => const MukkeFashionScreen(),
-    AppRoutes.language: (context) => const MukkeLanguageScreen(),
+    AppRoutes.fashion: (context) => MukkeFashionScreen(initialCategory: _option(context)),
+    AppRoutes.language: (context) => MukkeLanguageScreen(initialLanguage: _option(context)),
     AppRoutes.live: (context) => const MukkeLiveScreen(),
 
     // ✅ 3c2: Boss Route korrekt (BossGuard schützt)

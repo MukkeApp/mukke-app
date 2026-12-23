@@ -8,7 +8,8 @@ import 'dart:math' as math;
 import '../utils/constants.dart';
 
 class MukkeMusicScreen extends StatefulWidget {
-  const MukkeMusicScreen({super.key});
+  const MukkeMusicScreen({super.key, this.initialMode});
+  final String? initialMode;
 
   @override
   State<MukkeMusicScreen> createState() => _MukkeMusicScreenState();
@@ -48,6 +49,9 @@ class _MukkeMusicScreenState extends State<MukkeMusicScreen>
   void initState() {
     super.initState();
     _initializeAnimations();
+    if (const ['chill', 'party', 'focus', 'workout', 'relax'].contains(widget.initialMode)) {
+      _currentMode = widget.initialMode!;
+    }
     _loadUserPreferences();
   }
 
@@ -92,10 +96,12 @@ class _MukkeMusicScreenState extends State<MukkeMusicScreen>
             .doc(user.uid)
             .get();
 
-        if (doc.exists) {
+        if (mounted && doc.exists) {
           final data = doc.data();
           setState(() {
-            _currentMode = data?['musicMode'] ?? 'chill';
+            if (widget.initialMode == null && _currentMode == 'chill') {
+              _currentMode = data?['musicMode'] ?? 'chill';
+            }
             _volume = (data?['musicVolume'] ?? 0.7).toDouble();
           });
         }
@@ -207,6 +213,7 @@ class _MukkeMusicScreenState extends State<MukkeMusicScreen>
 
       // Simuliere KI-Musik Generierung
       await Future.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
 
       setState(() {
         _currentTrackTitle = 'Dein ${_getModeName(_currentMode)} Track';
@@ -269,7 +276,7 @@ class _MukkeMusicScreenState extends State<MukkeMusicScreen>
 
     // Simuliere Position Update
     Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!_isPlaying) {
+      if (!mounted || !_isPlaying) {
         timer.cancel();
         return;
       }
@@ -554,7 +561,7 @@ class _MukkeMusicScreenState extends State<MukkeMusicScreen>
       case 'party':
         return 'Party';
       case 'focus':
-        return 'Focus';
+        return 'Fokus';
       case 'workout':
         return 'Workout';
       case 'relax':
