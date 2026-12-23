@@ -383,7 +383,7 @@ class _AssistantPanelState extends State<AssistantPanel>
                 const SizedBox(height: 8),
                 const Text(
                   'Schreib mir oder tippe aufs Mikrofon. '
-                  'Gesprochene Aufträge werden direkt gesendet.',
+                  'Gesprochene Aufträge werden direkt ausgeführt. Die Spracherkennung kann Internet nutzen.',
                   style: TextStyle(fontSize: 16, color: _muted),
                   textAlign: TextAlign.center,
                 ),
@@ -400,7 +400,7 @@ class _AssistantPanelState extends State<AssistantPanel>
                       Icons.auto_awesome_outlined,
                       _astra ? 'Wechsle zu Jarviz' : 'Wechsle zu Astra',
                     ),
-                    _example(Icons.bookmark_border, 'Merke dir: Ich mag Techno'),
+                    _example(Icons.bookmark_border, 'Merke dir, ich lerne Spanisch'),
                   ],
                 ),
               ],

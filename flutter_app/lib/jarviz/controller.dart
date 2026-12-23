@@ -125,7 +125,8 @@ class JarvizController extends ChangeNotifier {
             'Du kannst auch „Wechsle zu Astra und öffne Musik im Fokusmodus“, '
             '„Zeig mir Business-Outfits“, „Sport für Ausdauer“ oder „Ich will Spanisch lernen“ sagen.\n\n'
             '„Übersetze auf Englisch: Guten Morgen“ nutzt Sprachpakete. '
-            '„Merke dir: Ich mag Techno“ speichert erst nach deiner Bestätigung. '
+            '„Merke dir, mein Trainingsziel ist Ausdauer“ speichert erst nach deiner Bestätigung. '
+            'Sag danach „Öffne mein Training“. '
             '„Laptop verbinden“ startet die Kopplung. „Nur lokal“ beendet die Online-KI.';
       case JarvizIntent.status:
         await refresh();
@@ -162,6 +163,14 @@ class JarvizController extends ChangeNotifier {
         } catch (_) {
           return 'Speichern fehlgeschlagen. Prüfe den sicheren Speicher und die Grenze von 50 Einträgen.';
         }
+      case JarvizIntent.preference:
+        final selected = savedOption(plan.value, await memory.read());
+        if (!context.mounted || !_here(context)) return 'Abgebrochen.';
+        if (selected == null) {
+          return 'Dafür fehlt noch eine passende Erinnerung. Sag zum Beispiel '
+              '„Merke dir, ${plan.option}“.';
+        }
+        return _open(context, Plan(JarvizIntent.navigate, plan.value, selected));
       case JarvizIntent.recall:
       case JarvizIntent.memories:
         // Never echo private memories into TTS, the transcript or model context.

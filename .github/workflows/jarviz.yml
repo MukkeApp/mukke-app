@@ -30,9 +30,15 @@ jobs:
           flutter-version: '3.35.7'
       - run: cp .env.example .env
       - run: flutter pub get
-      - name: Show dependency changes
-        run: git diff --no-color -- pubspec.lock
+      - run: git diff --exit-code -- pubspec.lock
       - run: flutter test --reporter expanded
       - run: flutter build bundle --debug
+      - name: Save preview of the assistant with sample data
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarviz-vorschau
+          path: flutter_app/build/jarviz-preview/*.png
+          retention-days: 7
+          if-no-files-found: error
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
         if: always()

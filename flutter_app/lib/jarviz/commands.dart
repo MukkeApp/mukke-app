@@ -31,7 +31,7 @@ const sportGoals = ['Fitness', 'Muskelaufbau', 'Ausdauer', 'Kraft', 'Beweglichke
 const categories = ['Casual', 'Business', 'Party', 'Sport'];
 
 enum JarvizIntent {
-  answer, navigate, remember, memories, recall, persona, external, laptop,
+  answer, navigate, remember, memories, recall, preference, persona, external, laptop,
   translate, help, status, list, local, minimize, back, home, private, unknown,
 }
 
@@ -60,6 +60,37 @@ const _ordinals = [
   'erst', 'zweit', 'dritt', 'viert', 'fünft', 'sechst', 'siebt', 'acht',
   'neunt', 'zehnt', 'elft', 'zwölft', 'dreizehnt', 'vierzehnt', 'fünfzehnt',
 ];
+
+/// An explicit request selects a module. A saved sentence can only provide
+/// one of that module's known values. Never run a note as a command.
+String? savedOption(String route, List<String> notes) {
+  for (final note in notes.reversed) {
+    final s = normalize(note).replaceFirst(RegExp(r'^dass '), '');
+    if (route == '/sport') {
+      for (final goal in sportGoals) {
+        final value = goal.toLowerCase();
+        if (s == 'mein trainingsziel ist $value' || s == 'mein trainingsziel $value ist') {
+          return goal;
+        }
+      }
+    } else if (route == '/music') {
+      for (final mode in musicModes.entries) {
+        if (s == 'mein musikmodus ist ${mode.value.toLowerCase()}' ||
+            s == 'mein musikmodus ist ${mode.key}') {
+          return mode.key;
+        }
+      }
+    } else if (route == '/language') {
+      for (final language in languages.entries) {
+        if (s == 'ich lerne ${language.key.toLowerCase()}' ||
+            s == 'ich ${language.key.toLowerCase()} lerne') {
+          return language.value;
+        }
+      }
+    }
+  }
+  return null;
+}
 
 /// Only an explicitly displayed list or a recent module can resolve a pronoun.
 List<Plan> interpret(String input, {List<String> listed = const [],
@@ -139,6 +170,15 @@ Plan _one(String raw, List<String> listed, String? last, bool paired, String per
 
   if (isOne('(?:geh[e]? )?(?:mal )?(?:bitte )?(?:in )?(?:ein )?google meet(?: gehen)?')) {
     return const Plan(JarvizIntent.external, 'meet');
+  }
+  if (isOne('(?:öffne|zeige?|starte) (?:mal |bitte |mir )*mein training')) {
+    return const Plan(JarvizIntent.preference, '/sport', 'Mein Trainingsziel ist Ausdauer');
+  }
+  if (isOne('(?:öffne|zeige?|starte) (?:mal |bitte |mir )*mein(?:en)? musikmodus')) {
+    return const Plan(JarvizIntent.preference, '/music', 'Mein Musikmodus ist Fokus');
+  }
+  if (isOne('(?:öffne|zeige?|starte) (?:mal |bitte |mir )*mein(?:en)? sprachkurs')) {
+    return const Plan(JarvizIntent.preference, '/language', 'Ich lerne Spanisch');
   }
   final target = s.replaceFirst(RegExp(
       r'^(?:öffne|öffnen|zeig[e]?|starte|geh[e]? (?:zu|in)|wechsle zu|wechsle in|wechsel zu|ruf[e]?|ich möchte|ich will) +'), '')

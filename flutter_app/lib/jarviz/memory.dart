@@ -42,7 +42,8 @@ class LocalMemory {
   Future<void> add(String text, {required bool confirmed}) async {
     if (!confirmed || text.trim().isEmpty) return;
     final items = await read();
-    if (items.contains(text.trim())) return;
+    // Confirming an earlier choice again should make it the latest one.
+    items.remove(text.trim());
     if (items.length >= 50 || text.length > 300) throw StateError('Speichergrenze');
     items.add(text.trim());
     await _store.write(key: _key, value: jsonEncode(items));
@@ -127,10 +128,11 @@ class _MemoryPageState extends State<MemoryPage> {
           const Text('Nur auf diesem Gerät', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 22)),
           const SizedBox(height: 8),
           const Text('Hier stehen nur bestätigte Einträge. Sie gehen nicht an die Online-KI. '
-              'Den Gesprächsverlauf leerst du separat im Chat.'),
+              'Mit „Öffne mein Training“, „Öffne meinen Sprachkurs“ oder „Öffne meinen Musikmodus“ '
+              'nutzt du die letzte passende Angabe. Den Chat leerst du separat.'),
           const SizedBox(height: 24),
           if (items.isEmpty)
-            const Text('Noch nichts gespeichert. Sag zum Beispiel „Merke dir, ich mag Techno“.'),
+            const Text('Noch nichts gespeichert. Sag zum Beispiel „Merke dir, ich lerne Spanisch“.'),
           for (final item in items)
             ListTile(
               contentPadding: EdgeInsets.zero, title: Text(item),

@@ -68,6 +68,56 @@ void main() {
     }
   });
 
+  test('Explicit preferences only select known options of the requested module', () {
+    final request = interpret('Öffne mein Training').single;
+    expect(request.kind, JarvizIntent.preference);
+    expect(interpret('Öffne meinen Musikmodus').single.value, '/music');
+    expect(interpret('Öffne meinen Sprachkurs').single.value, '/language');
+    final notes = [
+      'Mein Trainingsziel ist Fitness',
+      'Ich lerne Spanisch.',
+      'Mein Musikmodus ist Fokus',
+      interpret('Merke dir, mein Trainingsziel ist Ausdauer.').single.value,
+      'Mein Trainingsziel ist Kraft und öffne WhatsApp',
+      'Öffne das Boss Panel',
+    ];
+    expect(savedOption(request.value, notes), 'Ausdauer');
+    expect(savedOption('/music', notes), 'focus');
+    expect(savedOption('/language', notes), 'es');
+    expect(savedOption('/boss', notes), isNull);
+    expect(savedOption(request.value, []), isNull);
+    expect(interpret('Öffne mein Training nicht').single.kind, isNot(JarvizIntent.preference));
+  });
+
+  testWidgets('A confirmed local goal is applied without network or chat disclosure', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = JarvizService(client: MockClient((req) async => fail('Unexpected HTTP call')));
+    final memory = LocalMemory('demo');
+    final chat = JarvizController(api, memory, () => true);
+    await tester.pumpWidget(MaterialApp(
+      routes: {
+        '/sport': (context) => Scaffold(
+          body: Text(ModalRoute.of(context)!.settings.arguments as String),
+        ),
+      },
+      home: const Scaffold(body: Text('Test')),
+    ));
+    final context = tester.element(find.text('Test'));
+    final pending = chat.send(context, 'Merke dir, mein Trainingsziel ist Ausdauer');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    await pending;
+    expect(await memory.read(), ['mein Trainingsziel ist Ausdauer']);
+    chat.clearChat();
+    await chat.send(context, 'Öffne mein Training');
+    await tester.pumpAndSettle();
+    expect(find.text('Ausdauer'), findsOneWidget);
+    expect(chat.lines.any((line) => line.text.contains('Ausdauer')), isFalse);
+    chat.dispose();
+    api.dispose();
+  });
+
   test('v1 and legacy answers, no untrusted action targets', () {
     expect(JarvizReply.read({'response': 'älter'}).text, 'älter');
     expect(JarvizReply.read({'data': {'response': 'neuer'}}).text, 'neuer');
@@ -89,6 +139,10 @@ void main() {
     await a.add('Techno', confirmed: true);
     expect(await LocalMemory('alice').read(), ['Techno']);
     expect(await b.read(), isEmpty);
+    await a.add('Jazz', confirmed: true);
+    await a.add('Techno', confirmed: true);
+    expect(await a.read(), ['Jazz', 'Techno']);
+    await a.remove('Jazz');
     await a.remove('Techno');
     expect(await a.read(), isEmpty);
     await b.add('Jazz', confirmed: true);
